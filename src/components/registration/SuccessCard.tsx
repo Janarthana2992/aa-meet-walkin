@@ -2,7 +2,6 @@
 
 import React from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { CheckCircle2, Printer, RotateCcw } from "lucide-react";
 import { Event, EventRegistration } from "@/types/database.types";
 import { Badge, Button, formatDate, inr, passNumber } from "@/components/ui";
@@ -109,11 +108,6 @@ export function SuccessCard({ registration: r, event, onReset }: SuccessCardProp
           <RotateCcw className="w-4 h-4" />
           Next check-in
         </Button>
-      </div>
-      <div className="text-center no-print">
-        <Link href="/checkin" className="text-sm font-medium text-muted hover:text-ink">
-          Back to desk
-        </Link>
       </div>
     </div>
   );
