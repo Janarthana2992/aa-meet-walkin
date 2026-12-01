@@ -98,6 +98,10 @@ export interface EventRegistration {
   payment_mode: PaymentMode | null;
   payment_confirmed: boolean;
   utr_last4: string | null;
+  /** Set when the UPI payment went through Zoho Payments (migration 004). */
+  payment_gateway?: "ZOHO" | null;
+  zoho_payment_link_id?: string | null;
+  zoho_payment_id?: string | null;
   paid_at: string | null;
   checked_in_at: string;
   created_at: string;

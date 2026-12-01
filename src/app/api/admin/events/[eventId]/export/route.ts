@@ -28,6 +28,9 @@ const REGISTRATION_COLUMNS = [
   { header: "Payment Mode", value: (r: EventRegistration) => r.payment_mode },
   { header: "Payment Confirmed", value: (r: EventRegistration) => (r.payment_confirmed ? "Yes" : "No") },
   { header: "UTR Last 4", value: (r: EventRegistration) => r.utr_last4 },
+  { header: "Payment Gateway", value: (r: EventRegistration) => r.payment_gateway ?? "" },
+  { header: "Zoho Payment Link ID", value: (r: EventRegistration) => r.zoho_payment_link_id ?? "" },
+  { header: "Zoho Payment ID", value: (r: EventRegistration) => r.zoho_payment_id ?? "" },
   { header: "Checked In At", value: (r: EventRegistration) => r.checked_in_at },
 ];
 

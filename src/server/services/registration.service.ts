@@ -10,6 +10,8 @@ import {
   EventRegistrationInput,
 } from "../validators/registration.validator";
 import { normalizeEmail, normalizeMobile } from "../utils/csv";
+import { verifyZohoUpiPayment } from "./payment.service";
+import { RegistrationMembershipType } from "../constants";
 import {
   CategoryCount,
   EventAnalyticsMetrics,
@@ -155,6 +157,45 @@ export class RegistrationService {
   }
 
   /**
+   * The amount this person pays, computed on the server. Used both to create the
+   * Zoho UPI payment link and to record the check-in, so the two always match.
+   */
+  async quoteCharge(input: {
+    eventId: number;
+    email: string;
+    mobile?: string | null;
+    memberLoginId?: string | null;
+    graduatingYear: number;
+    voluntaryContribution?: number;
+  }) {
+    // Never trust a membership tier sent by the browser: it decides the fee.
+    // Recognise members from the master list; everyone else is unregistered.
+    const cleanEmail = normalizeEmail(input.email);
+    const member =
+      (await memberRepository.findByEmailOrMobile(cleanEmail)) ||
+      (input.mobile ? await memberRepository.findByEmailOrMobile(input.mobile) : null);
+    const membershipTypeUsed: RegistrationMembershipType = member
+      ? member.membership_type
+      : "UNREGISTERED_MEMBER";
+    const memberLoginId = member ? member.member_login_id : input.memberLoginId || null;
+
+    const registrationFee = await eventService.calculateRegistrationFee(
+      input.eventId,
+      input.graduatingYear,
+      membershipTypeUsed
+    );
+    const voluntaryContribution = Math.max(0, Number(input.voluntaryContribution) || 0);
+    return {
+      member,
+      membershipTypeUsed,
+      memberLoginId,
+      registrationFee,
+      voluntaryContribution,
+      totalAmount: registrationFee + voluntaryContribution,
+    };
+  }
+
+  /**
    * Submits final venue registration & check-in snapshot into `event_registrations`.
    */
   async submitRegistration(
@@ -180,13 +221,16 @@ export class RegistrationService {
       throw new Error("This event is not open for check-in.");
     }
 
-    // Never trust a membership tier sent by the browser: it decides the fee.
-    // Recognise members from the master list; everyone else is unregistered.
-    const member =
-      (await memberRepository.findByEmailOrMobile(cleanEmail)) ||
-      (input.mobile ? await memberRepository.findByEmailOrMobile(input.mobile) : null);
-    const membershipTypeUsed = member ? member.membership_type : "UNREGISTERED_MEMBER";
-    const memberLoginId = member ? member.member_login_id : input.memberLoginId || null;
+    const charge = await this.quoteCharge(input);
+    const {
+      member,
+      membershipTypeUsed,
+      memberLoginId,
+      registrationFee,
+      voluntaryContribution,
+      totalAmount,
+    } = charge;
+    const paymentRequired = totalAmount > 0;
 
     const preReg = await preRegistrationRepository.findByEventAndEmailOrMobile(
       input.eventId,
@@ -194,26 +238,20 @@ export class RegistrationService {
     );
     const registrationSource = preReg ? "PRE_REGISTERED" : "ON_SPOT";
 
-    const registrationFee = await eventService.calculateRegistrationFee(
-      input.eventId,
-      input.graduatingYear,
-      membershipTypeUsed
-    );
-    const voluntaryContribution = Math.max(
-      0,
-      Number(input.voluntaryContribution) || 0
-    );
-    const totalAmount = registrationFee + voluntaryContribution;
-    const paymentRequired = totalAmount > 0;
-
     let paymentMode = input.paymentMode || null;
     let utrLast4 = input.utrLast4 ? input.utrLast4.trim() : null;
+    let zoho: { linkId: string; paymentId: string | null } | null = null;
 
     if (paymentRequired) {
       if (!paymentMode) {
         throw new Error("Please select a payment mode (ONLINE or CASH).");
       }
-      if (paymentMode === "ONLINE") {
+      if (paymentMode === "ONLINE" && input.zohoPaymentLinkId) {
+        // Paid through Zoho Payments: confirm with Zoho, never trust the browser
+        zoho = await verifyZohoUpiPayment(input.zohoPaymentLinkId, input.eventId, totalAmount);
+        utrLast4 = null;
+      } else if (paymentMode === "ONLINE") {
+        // Fallback when the Zoho payment did not work: UPI paid directly, UTR typed in
         if (!utrLast4 || !/^[0-9]{4}$/.test(utrLast4)) {
           throw new Error(
             "Please enter the last 4 digits of your UPI/UTR transaction reference."
@@ -253,6 +291,10 @@ export class RegistrationService {
       utr_last4: utrLast4,
       paid_at: paymentRequired ? nowIso : null,
       checked_in_at: nowIso,
+      // Only sent when Zoho was used, so manual check-ins work before migration 004
+      ...(zoho
+        ? { payment_gateway: "ZOHO", zoho_payment_link_id: zoho.linkId, zoho_payment_id: zoho.paymentId }
+        : {}),
     });
   }
 

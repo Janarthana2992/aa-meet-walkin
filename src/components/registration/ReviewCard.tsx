@@ -17,6 +17,8 @@ export interface ReviewData {
   contribution: number;
   paymentMode: PaymentMode;
   utrLast4: string;
+  /** UPI collected through the Zoho Payments QR instead of a typed reference. */
+  zohoUpi?: boolean;
 }
 
 /** Read-only summary shown before the check-in is submitted. */
@@ -76,7 +78,13 @@ export function ReviewCard({ data, kind }: { data: ReviewData; kind: "attendee" 
             <div className="flex justify-between gap-4">
               <dt className="text-muted">Paid by</dt>
               <dd className="text-ink">
-                {data.paymentMode === "ONLINE" ? `UPI, reference ending ${data.utrLast4}` : "Cash"}
+                {data.paymentMode !== "ONLINE"
+                  ? "Cash"
+                  : data.zohoUpi
+                    ? "UPI (Zoho Payments QR)"
+                    : data.utrLast4
+                      ? `UPI, reference ending ${data.utrLast4}`
+                      : "UPI"}
               </dd>
             </div>
           )}

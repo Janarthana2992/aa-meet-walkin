@@ -18,6 +18,11 @@ const DESK_API = [
   { method: "GET", re: /^\/api\/venue\/fee$/ },
   { method: "GET", re: /^\/api\/venue\/members$/ },
   { method: "POST", re: /^\/api\/register$/ },
+  // Zoho UPI payments at the desk
+  { method: "GET", re: /^\/api\/payments\/upi$/ },
+  { method: "POST", re: /^\/api\/payments\/upi$/ },
+  { method: "GET", re: /^\/api\/payments\/upi\/[A-Za-z0-9_-]+(\/qr)?$/ },
+  { method: "DELETE", re: /^\/api\/payments\/upi\/[A-Za-z0-9_-]+$/ },
 ];
 
 function isDeskAllowed(req: NextRequest): boolean {
@@ -69,5 +74,6 @@ export const config = {
     "/register",
     "/api/venue/:path*",
     "/api/register",
+    "/api/payments/:path*",
   ],
 };

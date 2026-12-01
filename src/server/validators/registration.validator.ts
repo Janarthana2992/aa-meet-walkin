@@ -38,6 +38,17 @@ export const eventRegistrationSchema = z.object({
   voluntaryContribution: z.coerce.number().min(0).default(0),
   paymentMode: z.enum(PAYMENT_MODES).optional().nullable(),
   utrLast4: z.string().trim().optional().nullable(),
+  /** Zoho Payments link the attendee paid with (UPI). When absent, utrLast4 is required for UPI. */
+  zohoPaymentLinkId: z.string().trim().max(64).regex(/^[A-Za-z0-9_-]+$/).optional().nullable(),
+});
+
+export const upiPaymentLinkSchema = z.object({
+  eventId: z.coerce.number().int().positive(),
+  email: z.string().trim().email("Please enter a valid email address"),
+  mobile: z.string().trim().max(20).optional().nullable(),
+  memberLoginId: z.string().trim().optional().nullable(),
+  graduatingYear: z.coerce.number().int().min(FIRST_BATCH_YEAR).max(LATEST_BATCH_YEAR),
+  voluntaryContribution: z.coerce.number().min(0).default(0),
 });
 
 export type EventRegistrationInput = z.infer<typeof eventRegistrationSchema>;

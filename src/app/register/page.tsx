@@ -7,6 +7,7 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, CalendarDays, Search } from "lucide-react";
+import { SignOutButton } from "@/components/admin/SignOutButton";
 import {
   BATCH_YEARS,
   COURSE_TYPES,
@@ -24,7 +25,6 @@ import {
   Empty,
   Field,
   Input,
-  LinkButton,
   Notice,
   Page,
   Segmented,
@@ -40,6 +40,7 @@ import { PaymentCalculator } from "@/components/registration/PaymentCalculator";
 import { SuccessCard } from "@/components/registration/SuccessCard";
 import { AlumniResult, AlumniSearch } from "@/components/registration/AlumniSearch";
 import { ReviewCard } from "@/components/registration/ReviewCard";
+import { UpiLink, ZohoUpiPanel } from "@/components/registration/ZohoUpiPanel";
 
 type Step = "find" | "details" | "review" | "done";
 /** How the person was found: on the event's attendee list, on the alumni list, or new. */
@@ -111,6 +112,10 @@ function RegisterFlow() {
   const [contribution, setContribution] = useState(0);
   const [paymentMode, setPaymentMode] = useState<PaymentMode>("ONLINE");
   const [utrLast4, setUtrLast4] = useState("");
+  // Zoho Payments UPI QR; `upiManual` = it did not work, the UTR is typed instead
+  const [zohoEnabled, setZohoEnabled] = useState(false);
+  const [upiLink, setUpiLink] = useState<UpiLink | null>(null);
+  const [upiManual, setUpiManual] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -118,6 +123,14 @@ function RegisterFlow() {
 
   const fee = feeFor(feeRules, form.graduatingYear, form.membershipTypeUsed);
   const total = fee + contribution;
+  const upiByZoho = zohoEnabled && !upiManual && total > 0 && paymentMode === "ONLINE";
+  const zohoPaidInFull = Boolean(upiLink?.paid && Math.round(upiLink.amount) === Math.round(total));
+
+  const cancelUpiLink = () => {
+    if (upiLink && !upiLink.paid && event) {
+      fetch(`/api/payments/upi/${upiLink.linkId}?eventId=${event.event_id}`, { method: "DELETE" }).catch(() => undefined);
+    }
+  };
 
   const go = (next: Step) => {
     setStep(next);
@@ -172,6 +185,12 @@ function RegisterFlow() {
   }, []);
 
   useEffect(() => {
+    api<{ data: { enabled: boolean } }>("/api/payments/upi")
+      .then(({ data }) => setZohoEnabled(Boolean(data.enabled)))
+      .catch(() => setZohoEnabled(false));
+  }, []);
+
+  useEffect(() => {
     fetch("/api/events/active")
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
@@ -198,6 +217,9 @@ function RegisterFlow() {
     setContribution(0);
     setPaymentMode("ONLINE");
     setUtrLast4("");
+    cancelUpiLink();
+    setUpiLink(null);
+    setUpiManual(false);
     setFormError(null);
     setReviewNote(null);
     setRegistration(null);
@@ -220,7 +242,7 @@ function RegisterFlow() {
   const toReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.stream) return setFormError("Choose the branch.");
-    if (total > 0 && paymentMode === "ONLINE" && !/^[0-9]{4}$/.test(utrLast4)) {
+    if (total > 0 && paymentMode === "ONLINE" && !upiByZoho && !/^[0-9]{4}$/.test(utrLast4)) {
       return setFormError("Enter the last 4 digits of the UPI reference number.");
     }
     setFormError(null);
@@ -262,6 +284,14 @@ function RegisterFlow() {
 
   const submit = async () => {
     if (!event) return;
+    if (upiByZoho && !zohoPaidInFull) {
+      return setFormError("Wait for the UPI payment, or choose \"Payment not working? Enter UPI reference\".");
+    }
+    if (total > 0 && paymentMode === "ONLINE" && !upiByZoho && !/^[0-9]{4}$/.test(utrLast4)) {
+      return setFormError("Enter the last 4 digits of the UPI reference number.");
+    }
+    // Paid by cash or typed UTR after all: stop the unused QR from being paid later
+    if (!upiByZoho) cancelUpiLink();
     setSubmitting(true);
     setFormError(null);
     try {
@@ -278,10 +308,13 @@ function RegisterFlow() {
           recognizedMember: Boolean(form.memberLoginId),
           voluntaryContribution: contribution,
           paymentMode: total > 0 ? paymentMode : null,
-          utrLast4: total > 0 && paymentMode === "ONLINE" ? utrLast4 : null,
+          utrLast4: total > 0 && paymentMode === "ONLINE" && !upiByZoho ? utrLast4 : null,
+          zohoPaymentLinkId: upiByZoho && zohoPaidInFull ? upiLink!.linkId : null,
         },
       });
       setRegistration(data);
+      setUpiLink(null);
+      setUpiManual(false);
       go("done");
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Check-in failed. Please try again.");
@@ -294,7 +327,7 @@ function RegisterFlow() {
     <AppHeader
       title={event?.event_name || "Check-in"}
       subtitle={event ? formatDate(event.event_date) : undefined}
-      back={{ href: "/checkin", label: "Back to desk" }}
+      right={<SignOutButton />}
     />
   );
 
@@ -313,7 +346,7 @@ function RegisterFlow() {
         {header}
         <Page>
           <Card>
-            <Empty icon={CalendarDays} title="No event is published" action={<LinkButton href="/checkin" variant="secondary">Back to desk</LinkButton>}>
+            <Empty icon={CalendarDays} title="No event is published">
               Ask an organizer to publish today&apos;s event.
             </Empty>
           </Card>
@@ -415,8 +448,28 @@ function RegisterFlow() {
               contribution,
               paymentMode,
               utrLast4,
+              zohoUpi: upiByZoho,
             }}
           />
+          {event && total > 0 && paymentMode === "ONLINE" && zohoEnabled && (
+            <ZohoUpiPanel
+              quote={{
+                eventId: event.event_id,
+                email: form.email.trim(),
+                mobile: form.mobile.trim(),
+                memberLoginId: form.memberLoginId,
+                graduatingYear: form.graduatingYear,
+                voluntaryContribution: contribution,
+              }}
+              total={total}
+              link={upiLink}
+              onLinkChange={setUpiLink}
+              manual={upiManual}
+              onManualChange={setUpiManual}
+              utrLast4={utrLast4}
+              onUtrChange={setUtrLast4}
+            />
+          )}
           {reviewNote && <Notice tone="info">{reviewNote}</Notice>}
           {formError && <Notice tone="error">{formError}</Notice>}
         </Page>
@@ -425,7 +478,12 @@ function RegisterFlow() {
             <Button variant="secondary" size="lg" onClick={() => go("details")} disabled={submitting}>
               Edit
             </Button>
-            <Button size="lg" onClick={submit} loading={submitting}>
+            <Button
+              size="lg"
+              onClick={submit}
+              loading={submitting}
+              disabled={upiByZoho ? !zohoPaidInFull : total > 0 && paymentMode === "ONLINE" && !/^[0-9]{4}$/.test(utrLast4)}
+            >
               Confirm check-in
             </Button>
           </div>
@@ -524,6 +582,8 @@ function RegisterFlow() {
             onContributionChange={setContribution}
             onPaymentModeChange={setPaymentMode}
             onUtrChange={setUtrLast4}
+            zohoUpi={upiByZoho}
+            onUseManualUtr={() => setUpiManual(true)}
           />
 
           {formError && <Notice tone="error">{formError}</Notice>}

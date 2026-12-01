@@ -14,6 +14,9 @@ interface PaymentCalculatorProps {
   onContributionChange: (amount: number) => void;
   onPaymentModeChange: (mode: PaymentMode) => void;
   onUtrChange: (utr: string) => void;
+  /** UPI goes through the Zoho Payments QR on the review screen. */
+  zohoUpi?: boolean;
+  onUseManualUtr?: () => void;
 }
 
 const QUICK_AMOUNTS = [0, 100, 500, 1000];
@@ -60,6 +63,8 @@ export function PaymentCalculator({
   onContributionChange,
   onPaymentModeChange,
   onUtrChange,
+  zohoUpi = false,
+  onUseManualUtr,
 }: PaymentCalculatorProps) {
   const total = registrationFee + voluntaryContribution;
 
@@ -133,7 +138,16 @@ export function PaymentCalculator({
                 text="Pay at the desk"
               />
             </div>
-            {paymentMode === "ONLINE" ? (
+            {paymentMode === "ONLINE" && zohoUpi ? (
+              <Notice tone="info">
+                A UPI QR for {inr(total)} appears on the next screen. The payment is confirmed automatically.{" "}
+                {onUseManualUtr && (
+                  <button type="button" onClick={onUseManualUtr} className="font-medium underline">
+                    Already paid? Enter the UPI reference instead.
+                  </button>
+                )}
+              </Notice>
+            ) : paymentMode === "ONLINE" ? (
               <Field
                 label="Last 4 digits of the UPI reference"
                 hint={`After paying ${inr(total)}, find the reference number (UTR) in your UPI app.`}

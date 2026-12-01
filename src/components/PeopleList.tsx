@@ -121,7 +121,11 @@ export function PeopleList({
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {r.payment_required ? (
                         <Badge>
-                          {inr(r.total_amount)} {r.payment_mode === "ONLINE" ? `UPI ${r.utr_last4 ?? ""}` : "cash"}
+                          {inr(r.total_amount)} {r.payment_mode !== "ONLINE"
+                            ? "cash"
+                            : r.payment_gateway === "ZOHO"
+                              ? "UPI · Zoho"
+                              : `UPI ${r.utr_last4 ?? ""}`}
                         </Badge>
                       ) : (
                         <Badge>Free entry</Badge>
