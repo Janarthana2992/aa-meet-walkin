@@ -13,6 +13,9 @@ export interface ReviewData {
   stream: string;
   foodPreference: string;
   familyCount: number;
+  gender?: string;
+  dateOfBirth?: string;
+  address?: string;
   fee: number;
   contribution: number;
   paymentMode: PaymentMode;
@@ -22,7 +25,16 @@ export interface ReviewData {
 }
 
 /** Read-only summary shown before the check-in is submitted. */
-export function ReviewCard({ data, kind }: { data: ReviewData; kind: "attendee" | "member" | "new" }) {
+export function ReviewCard({
+  data,
+  kind,
+  hidePayment = false,
+}: {
+  data: ReviewData;
+  kind: "attendee" | "member" | "new";
+  /** Payment comes on its own step after the review */
+  hidePayment?: boolean;
+}) {
   const total = data.fee + data.contribution;
   const rows: [string, React.ReactNode][] = [
     ["Name", data.fullName],
@@ -32,6 +44,11 @@ export function ReviewCard({ data, kind }: { data: ReviewData; kind: "attendee" 
     ["Food", data.foodPreference],
     ["Family members", data.familyCount > 0 ? data.familyCount : "None"],
   ];
+  if (data.gender) rows.push(["Gender", data.gender]);
+  if (data.dateOfBirth) {
+    rows.push(["Date of birth", new Date(`${data.dateOfBirth}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })]);
+  }
+  if (data.address) rows.push(["Address", <span key="a" className="whitespace-pre-line break-words">{data.address}</span>]);
   const payRows: [string, React.ReactNode][] = [
     [`Entry fee (${data.graduatingYear} batch)`, data.fee > 0 ? inr(data.fee) : "No fee"],
     ["Contribution", inr(data.contribution)],
@@ -62,6 +79,7 @@ export function ReviewCard({ data, kind }: { data: ReviewData; kind: "attendee" 
         </dl>
       </Card>
 
+      {!hidePayment && (
       <Card title="Payment">
         <dl className="text-sm space-y-2">
           {payRows.map(([k, v]) => (
@@ -90,6 +108,7 @@ export function ReviewCard({ data, kind }: { data: ReviewData; kind: "attendee" 
           )}
         </dl>
       </Card>
+      )}
     </div>
   );
 }

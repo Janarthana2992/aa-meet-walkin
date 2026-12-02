@@ -55,6 +55,8 @@ export const REGISTRATION_SOURCES = ["PRE_REGISTERED", "ON_SPOT"] as const;
 export type RegistrationSource = (typeof REGISTRATION_SOURCES)[number];
 
 export const PAYMENT_MODES = ["ONLINE", "CASH"] as const;
+export const GENDERS = ["Male", "Female", "Other"] as const;
+export type Gender = (typeof GENDERS)[number];
 export type PaymentMode = (typeof PAYMENT_MODES)[number];
 
 export const COURSE_TYPES = ["BE", "ME", "MCA"] as const;

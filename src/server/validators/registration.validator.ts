@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   FIRST_BATCH_YEAR,
+  GENDERS,
   LATEST_BATCH_YEAR,
   PAYMENT_MODES,
   REGISTRATION_MEMBERSHIP_TYPES,
@@ -38,6 +39,19 @@ export const eventRegistrationSchema = z.object({
   voluntaryContribution: z.coerce.number().min(0).default(0),
   paymentMode: z.enum(PAYMENT_MODES).optional().nullable(),
   utrLast4: z.string().trim().optional().nullable(),
+  /** Only for new alumni (not on the attendee or alumni list) */
+  gender: z.enum(GENDERS).optional().nullable(),
+  dateOfBirth: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Date of birth must be a valid date")
+    .refine((d) => {
+      const t = Date.parse(d);
+      return !isNaN(t) && t < Date.now() && new Date(d).getFullYear() >= 1930;
+    }, "Date of birth must be a valid past date")
+    .optional()
+    .nullable(),
+  address: z.string().trim().max(500, "Address must be 500 characters or fewer").optional().nullable(),
   /** Zoho Payments link the attendee paid with (UPI). When absent, utrLast4 is required for UPI. */
   zohoPaymentLinkId: z.string().trim().max(64).regex(/^[A-Za-z0-9_-]+$/).optional().nullable(),
 });

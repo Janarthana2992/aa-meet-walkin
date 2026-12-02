@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ExternalLink, Keyboard, Loader2, RefreshCw } from "lucide-react";
-import { Button, Card, Field, Input, Notice, api, inr } from "@/components/ui";
+import { Button, Card, Notice, api, inr } from "@/components/ui";
+import { UpiQrCard } from "./PaymentCalculator";
 
 export interface UpiLink {
   linkId: string;
@@ -111,24 +112,11 @@ export function ZohoUpiPanel({
 
   if (manual) {
     return (
-      <Card title="UPI payment" description="Enter the reference from the attendee's UPI app.">
-        <div className="space-y-3">
-          <Field
-            label="Last 4 digits of the UPI reference"
-            hint={`After paying ${inr(total)} to the association's UPI, find the reference number (UTR) in the UPI app.`}
-          >
-            <Input
-              required
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={4}
-              pattern="[0-9]{4}"
-              placeholder="0000"
-              value={utrLast4}
-              onChange={(e) => onUtrChange(e.target.value.replace(/\D/g, "").slice(0, 4))}
-              className="font-mono text-lg tracking-[0.4em]"
-            />
-          </Field>
+      <UpiQrCard
+        total={total}
+        utrLast4={utrLast4}
+        onUtrChange={onUtrChange}
+        footer={
           <button
             type="button"
             onClick={() => {
@@ -139,8 +127,8 @@ export function ZohoUpiPanel({
           >
             Try the Zoho UPI QR again
           </button>
-        </div>
-      </Card>
+        }
+      />
     );
   }
 
@@ -225,7 +213,7 @@ export function ZohoUpiPanel({
               }}
             >
               <Keyboard className="w-4 h-4" />
-              Payment not working? Enter UPI reference
+              Payment not working? Use the UPI QR
             </Button>
           </div>
         )}

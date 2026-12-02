@@ -98,6 +98,10 @@ export interface EventRegistration {
   payment_mode: PaymentMode | null;
   payment_confirmed: boolean;
   utr_last4: string | null;
+  /** Given by new alumni at the desk (migration 005). */
+  gender?: string | null;
+  date_of_birth?: string | null;
+  address?: string | null;
   /** Set when the UPI payment went through Zoho Payments (migration 004). */
   payment_gateway?: "ZOHO" | null;
   zoho_payment_link_id?: string | null;

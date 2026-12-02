@@ -17,6 +17,7 @@ const DESK_API = [
   { method: "POST", re: /^\/api\/venue\/lookup$/ },
   { method: "GET", re: /^\/api\/venue\/fee$/ },
   { method: "GET", re: /^\/api\/venue\/members$/ },
+  { method: "GET", re: /^\/api\/venue\/search$/ },
   { method: "POST", re: /^\/api\/register$/ },
   // Zoho UPI payments at the desk
   { method: "GET", re: /^\/api\/payments\/upi$/ },

@@ -6,14 +6,14 @@
  */
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, CalendarDays, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays } from "lucide-react";
 import { SignOutButton } from "@/components/admin/SignOutButton";
 import {
   BATCH_YEARS,
   COURSE_TYPES,
   DEFAULT_BATCH_FEE_TIERS,
   FOOD_PREFERENCES,
-  PaymentMode,
+  GENDERS,
   RegistrationMembershipType,
   STREAM_TYPES,
 } from "@/server/constants";
@@ -30,24 +30,25 @@ import {
   Segmented,
   Select,
   Spinner,
+  Textarea,
   Stepper,
   Steps,
   api,
   formatDate,
   inr,
 } from "@/components/ui";
-import { PaymentCalculator } from "@/components/registration/PaymentCalculator";
+import { ContributionCard, UpiQrCard } from "@/components/registration/PaymentCalculator";
 import { SuccessCard } from "@/components/registration/SuccessCard";
-import { AlumniResult, AlumniSearch } from "@/components/registration/AlumniSearch";
+import { PersonSearch, SearchResult } from "@/components/registration/AlumniSearch";
 import { ReviewCard } from "@/components/registration/ReviewCard";
 import { UpiLink, ZohoUpiPanel } from "@/components/registration/ZohoUpiPanel";
 
-type Step = "find" | "details" | "review" | "done";
+type Step = "find" | "details" | "review" | "payment" | "done";
 /** How the person was found: on the event's attendee list, on the alumni list, or new. */
 type Kind = "attendee" | "member" | "new";
 
-const STEP_LABELS = ["Find", "Details", "Review", "Pass"];
-const STEP_INDEX: Record<Step, number> = { find: 0, details: 1, review: 2, done: 3 };
+const STEP_LABELS = ["Find", "Details", "Review", "Payment", "Pass"];
+const STEP_INDEX: Record<Step, number> = { find: 0, details: 1, review: 2, payment: 3, done: 4 };
 
 const FOOD_LABELS: Record<string, string> = {
   Vegetarian: "Veg",
@@ -68,6 +69,10 @@ interface FormState {
   membershipTypeUsed: RegistrationMembershipType;
   foodPreference: string;
   accompanyingFamilyCount: number;
+  /** New alumni only */
+  gender: string;
+  dateOfBirth: string;
+  address: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -81,7 +86,12 @@ const EMPTY_FORM: FormState = {
   membershipTypeUsed: "UNREGISTERED_MEMBER",
   foodPreference: "Vegetarian",
   accompanyingFamilyCount: 0,
+  gender: "",
+  dateOfBirth: "",
+  address: "",
 };
+
+const TODAY = new Date().toISOString().slice(0, 10);
 
 function feeFor(rules: EventFeeConfiguration[], year: number, membership: RegistrationMembershipType): number {
   const active = rules.filter((r) => r.is_active);
@@ -110,7 +120,8 @@ function RegisterFlow() {
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const [contribution, setContribution] = useState(0);
-  const [paymentMode, setPaymentMode] = useState<PaymentMode>("ONLINE");
+  // The desk takes UPI only
+  const paymentMode = "ONLINE" as const;
   const [utrLast4, setUtrLast4] = useState("");
   // Zoho Payments UPI QR; `upiManual` = it did not work, the UTR is typed instead
   const [zohoEnabled, setZohoEnabled] = useState(false);
@@ -160,6 +171,7 @@ function RegisterFlow() {
       if (data.found && data.prefill && (data.source === "PRE_REGISTERED" || fromAlumniList)) {
         const p = data.prefill;
         setForm({
+          ...EMPTY_FORM,
           memberLoginId: p.member_login_id,
           fullName: p.full_name || "",
           email: p.email || "",
@@ -175,7 +187,7 @@ function RegisterFlow() {
         go("details");
         return;
       }
-      // Not on this event's attendee list: continue with the alumni search
+      // Not on any list
       setNotOnList(text);
     } catch (err) {
       setFindError(err instanceof Error ? err.message : "Could not search. Try again.");
@@ -200,7 +212,7 @@ function RegisterFlow() {
         const q = searchParams.get("q");
         if (q) {
           setQuery(q);
-          lookup(q, json.data.event_id);
+          lookup(q, json.data.event_id, true);
         }
       })
       .catch(() => undefined)
@@ -215,7 +227,6 @@ function RegisterFlow() {
     setForm(EMPTY_FORM);
     setKind("new");
     setContribution(0);
-    setPaymentMode("ONLINE");
     setUtrLast4("");
     cancelUpiLink();
     setUpiLink(null);
@@ -242,8 +253,10 @@ function RegisterFlow() {
   const toReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.stream) return setFormError("Choose the branch.");
-    if (total > 0 && paymentMode === "ONLINE" && !upiByZoho && !/^[0-9]{4}$/.test(utrLast4)) {
-      return setFormError("Enter the last 4 digits of the UPI reference number.");
+    if (kind === "new") {
+      if (!form.gender) return setFormError("Choose the gender.");
+      if (!form.dateOfBirth) return setFormError("Enter the date of birth.");
+      if (form.address.trim().length < 5) return setFormError("Enter the address.");
     }
     setFormError(null);
     setReviewNote(null);
@@ -306,6 +319,9 @@ function RegisterFlow() {
           mobile: form.mobile.trim(),
           registrationSource: kind === "attendee" ? "PRE_REGISTERED" : "ON_SPOT",
           recognizedMember: Boolean(form.memberLoginId),
+          gender: kind === "new" ? form.gender : null,
+          dateOfBirth: kind === "new" ? form.dateOfBirth : null,
+          address: kind === "new" ? form.address.trim() : null,
           voluntaryContribution: contribution,
           paymentMode: total > 0 ? paymentMode : null,
           utrLast4: total > 0 && paymentMode === "ONLINE" && !upiByZoho ? utrLast4 : null,
@@ -377,54 +393,37 @@ function RegisterFlow() {
         {header}
         <Page>
           {progress}
-
-          <Card title="Registered for this event" description="Search by the email or mobile number they registered with.">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                lookup(query, event.event_id);
+          <Card title="Find the person" description="Search the attendee list and the alumni list at once.">
+            <PersonSearch
+              eventId={event.event_id}
+              query={query}
+              onQueryChange={(q) => {
+                setQuery(q);
+                setNotOnList(null);
+                setFindError(null);
               }}
-              className="space-y-3"
-            >
-              <div className="relative">
-                <Search className="w-4 h-4 text-muted absolute left-3.5 top-4 pointer-events-none" />
-                <Input
-                  autoFocus
-                  type="text"
-                  inputMode="email"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  aria-label="Email or mobile number"
-                  placeholder="name@gmail.com or 98765 43210"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  className="pl-10"
-                />
-              </div>
-              {findError && <Notice tone="error">{findError}</Notice>}
-              {notOnList && (
-                <Notice tone="warning">
-                  &ldquo;{notOnList}&rdquo; is not on this event&apos;s attendee list. Search the alumni list below.
-                </Notice>
-              )}
-              <Button type="submit" size="lg" className="w-full" loading={searching} disabled={!query.trim()}>
-                Find
-                {!searching && <ArrowRight className="w-4 h-4" />}
-              </Button>
-            </form>
-          </Card>
-
-          <Card title="Did not register for this event" description="Search the alumni list by name, email or mobile.">
-            <AlumniSearch
-              busy={searching}
-              onSelect={(m: AlumniResult) => lookup(m.email, event.event_id, true)}
+              onSelect={(r: SearchResult) => lookup(r.email, event.event_id, true)}
+              onSubmitText={(q) => lookup(q, event.event_id, true)}
               onAddNew={addNew}
+              busy={searching}
+              error={
+                findError ||
+                (notOnList ? `"${notOnList}" is not on the attendee or alumni list. Tap Add new to register them.` : null)
+              }
             />
           </Card>
         </Page>
       </>
     );
   }
+
+  const bottomBar = (children: React.ReactNode) => (
+    <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-line shadow-[0_-4px_12px_rgba(16,24,40,0.06)]">
+      <div className="max-w-2xl mx-auto px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-3">
+        {children}
+      </div>
+    </div>
+  );
 
   /* ---------------------------------------------------------- review */
   if (step === "review") {
@@ -435,6 +434,7 @@ function RegisterFlow() {
           {progress}
           <ReviewCard
             kind={kind}
+            hidePayment
             data={{
               fullName: form.fullName,
               mobile: form.mobile,
@@ -444,50 +444,85 @@ function RegisterFlow() {
               stream: form.stream,
               foodPreference: form.foodPreference,
               familyCount: form.accompanyingFamilyCount,
+              gender: kind === "new" ? form.gender : undefined,
+              dateOfBirth: kind === "new" ? form.dateOfBirth : undefined,
+              address: kind === "new" ? form.address : undefined,
               fee,
               contribution,
               paymentMode,
               utrLast4,
-              zohoUpi: upiByZoho,
             }}
           />
-          {event && total > 0 && paymentMode === "ONLINE" && zohoEnabled && (
-            <ZohoUpiPanel
-              quote={{
-                eventId: event.event_id,
-                email: form.email.trim(),
-                mobile: form.mobile.trim(),
-                memberLoginId: form.memberLoginId,
-                graduatingYear: form.graduatingYear,
-                voluntaryContribution: contribution,
-              }}
-              total={total}
-              link={upiLink}
-              onLinkChange={setUpiLink}
-              manual={upiManual}
-              onManualChange={setUpiManual}
-              utrLast4={utrLast4}
-              onUtrChange={setUtrLast4}
-            />
-          )}
           {reviewNote && <Notice tone="info">{reviewNote}</Notice>}
-          {formError && <Notice tone="error">{formError}</Notice>}
         </Page>
-        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-line shadow-[0_-4px_12px_rgba(16,24,40,0.06)]">
-          <div className="max-w-2xl mx-auto px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] grid grid-cols-[auto_1fr] gap-3">
-            <Button variant="secondary" size="lg" onClick={() => go("details")} disabled={submitting}>
+        {bottomBar(
+          <>
+            <Button variant="secondary" size="lg" onClick={() => go("details")}>
               Edit
             </Button>
-            <Button
-              size="lg"
-              onClick={submit}
-              loading={submitting}
-              disabled={upiByZoho ? !zohoPaidInFull : total > 0 && paymentMode === "ONLINE" && !/^[0-9]{4}$/.test(utrLast4)}
-            >
+            <Button size="lg" className="flex-1" onClick={() => go("payment")}>
+              Continue to payment
+              <ArrowRight className="w-4 h-4" />
+            </Button>
+          </>
+        )}
+      </>
+    );
+  }
+
+  /* --------------------------------------------------------- payment */
+  if (step === "payment") {
+    const confirmDisabled =
+      total > 0 && (upiByZoho ? !zohoPaidInFull : !/^[0-9]{4}$/.test(utrLast4));
+    return (
+      <>
+        {header}
+        <Page className="pb-32">
+          {progress}
+          <ContributionCard
+            graduatingYear={form.graduatingYear}
+            registrationFee={fee}
+            voluntaryContribution={contribution}
+            onContributionChange={setContribution}
+          />
+          {total > 0 &&
+            (zohoEnabled ? (
+              <ZohoUpiPanel
+                quote={{
+                  eventId: event.event_id,
+                  email: form.email.trim(),
+                  mobile: form.mobile.trim(),
+                  memberLoginId: form.memberLoginId,
+                  graduatingYear: form.graduatingYear,
+                  voluntaryContribution: contribution,
+                }}
+                total={total}
+                link={upiLink}
+                onLinkChange={setUpiLink}
+                manual={upiManual}
+                onManualChange={setUpiManual}
+                utrLast4={utrLast4}
+                onUtrChange={setUtrLast4}
+              />
+            ) : (
+              <UpiQrCard total={total} utrLast4={utrLast4} onUtrChange={setUtrLast4} />
+            ))}
+          {formError && <Notice tone="error">{formError}</Notice>}
+        </Page>
+        {bottomBar(
+          <>
+            <Button variant="secondary" size="lg" onClick={() => go("review")} disabled={submitting} aria-label="Back to review">
+              <ArrowLeft className="w-4 h-4" />
+            </Button>
+            <div className="shrink-0">
+              <div className="text-xs font-medium text-muted">Total</div>
+              <div className="text-xl font-semibold tracking-tight text-ink tabular-nums">{inr(total)}</div>
+            </div>
+            <Button size="lg" className="flex-1" onClick={submit} loading={submitting} disabled={confirmDisabled}>
               Confirm check-in
             </Button>
-          </div>
-        </div>
+          </>
+        )}
       </>
     );
   }
@@ -555,6 +590,42 @@ function RegisterFlow() {
             </div>
           </Card>
 
+          {kind === "new" && (
+            <Card title="Personal details" description="Needed to add a new alumnus to the association's records.">
+              <div className="space-y-4">
+                <Field group label="Gender">
+                  <Segmented
+                    label="Gender"
+                    value={(form.gender || undefined) as (typeof GENDERS)[number]}
+                    onChange={(v) => set("gender", v)}
+                    options={GENDERS.map((g) => ({ value: g, label: g }))}
+                  />
+                </Field>
+                <Field label="Date of birth">
+                  <Input
+                    required
+                    type="date"
+                    min="1930-01-01"
+                    max={TODAY}
+                    value={form.dateOfBirth}
+                    onChange={(e) => set("dateOfBirth", e.target.value)}
+                  />
+                </Field>
+                <Field label="Address">
+                  <Textarea
+                    required
+                    rows={3}
+                    maxLength={500}
+                    autoComplete="street-address"
+                    placeholder="Door no., street, city, PIN code"
+                    value={form.address}
+                    onChange={(e) => set("address", e.target.value)}
+                  />
+                </Field>
+              </div>
+            </Card>
+          )}
+
           <Card title="Food and family">
             <div className="space-y-4">
               <Field group label="Food preference">
@@ -573,34 +644,21 @@ function RegisterFlow() {
             </div>
           </Card>
 
-          <PaymentCalculator
-            graduatingYear={form.graduatingYear}
-            registrationFee={fee}
-            voluntaryContribution={contribution}
-            paymentMode={paymentMode}
-            utrLast4={utrLast4}
-            onContributionChange={setContribution}
-            onPaymentModeChange={setPaymentMode}
-            onUtrChange={setUtrLast4}
-            zohoUpi={upiByZoho}
-            onUseManualUtr={() => setUpiManual(true)}
-          />
-
           {formError && <Notice tone="error">{formError}</Notice>}
         </Page>
 
-        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-line shadow-[0_-4px_12px_rgba(16,24,40,0.06)]">
-          <div className="max-w-2xl mx-auto px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-4">
+        {bottomBar(
+          <>
             <div className="shrink-0">
-              <div className="text-xs font-medium text-muted">Total</div>
-              <div className="text-xl font-semibold tracking-tight text-ink tabular-nums">{inr(total)}</div>
+              <div className="text-xs font-medium text-muted">Entry fee</div>
+              <div className="text-xl font-semibold tracking-tight text-ink tabular-nums">{fee > 0 ? inr(fee) : "Free"}</div>
             </div>
             <Button type="submit" size="lg" className="flex-1">
               Review
               <ArrowRight className="w-4 h-4" />
             </Button>
-          </div>
-        </div>
+          </>
+        )}
       </form>
     </>
   );

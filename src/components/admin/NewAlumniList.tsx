@@ -46,6 +46,9 @@ export function NewAlumniList({
       ["Batch", (r) => r.graduating_year],
       ["Course", (r) => r.course],
       ["Branch", (r) => r.stream],
+      ["Gender", (r) => r.gender ?? ""],
+      ["Date of birth", (r) => r.date_of_birth ?? ""],
+      ["Address", (r) => r.address ?? ""],
       ["Pass", (r) => passNumber(r.registration_id)],
       ["Checked in", (r) => r.checked_in_at],
     ];

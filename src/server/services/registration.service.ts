@@ -238,13 +238,23 @@ export class RegistrationService {
     );
     const registrationSource = preReg ? "PRE_REGISTERED" : "ON_SPOT";
 
+    // New alumni (on neither list) must give these extra details
+    if (!member && !preReg) {
+      if (!input.gender) throw new Error("Choose the gender of the new alumnus.");
+      if (!input.dateOfBirth) throw new Error("Enter the date of birth of the new alumnus.");
+      if (!input.address || input.address.trim().length < 5) {
+        throw new Error("Enter the address of the new alumnus.");
+      }
+    }
+
     let paymentMode = input.paymentMode || null;
     let utrLast4 = input.utrLast4 ? input.utrLast4.trim() : null;
     let zoho: { linkId: string; paymentId: string | null } | null = null;
 
     if (paymentRequired) {
-      if (!paymentMode) {
-        throw new Error("Please select a payment mode (ONLINE or CASH).");
+      // The desk takes UPI only
+      if (paymentMode !== "ONLINE") {
+        throw new Error("Payment at the desk is by UPI only.");
       }
       if (paymentMode === "ONLINE" && input.zohoPaymentLinkId) {
         // Paid through Zoho Payments: confirm with Zoho, never trust the browser
@@ -291,6 +301,10 @@ export class RegistrationService {
       utr_last4: utrLast4,
       paid_at: paymentRequired ? nowIso : null,
       checked_in_at: nowIso,
+      // New alumni details; only sent when given, so other check-ins work before migration 005
+      ...(input.gender ? { gender: input.gender } : {}),
+      ...(input.dateOfBirth ? { date_of_birth: input.dateOfBirth } : {}),
+      ...(input.address ? { address: input.address.trim() } : {}),
       // Only sent when Zoho was used, so manual check-ins work before migration 004
       ...(zoho
         ? { payment_gateway: "ZOHO", zoho_payment_link_id: zoho.linkId, zoho_payment_id: zoho.paymentId }
