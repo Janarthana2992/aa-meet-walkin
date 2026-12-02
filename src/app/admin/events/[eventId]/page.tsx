@@ -24,12 +24,14 @@ import { EditRegistrationSheet } from "@/components/admin/EditRegistrationSheet"
 import { PeopleList } from "@/components/PeopleList";
 import { DeskPinCard } from "@/components/admin/DeskPinCard";
 import { NewAlumniList } from "@/components/admin/NewAlumniList";
+import { PaymentsList } from "@/components/admin/PaymentsList";
 
-type Tab = "overview" | "people" | "new" | "attendees" | "fees" | "settings";
+type Tab = "overview" | "people" | "payments" | "new" | "attendees" | "fees" | "settings";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "people", label: "People" },
+  { id: "payments", label: "Payments" },
   { id: "new", label: "New alumni" },
   { id: "attendees", label: "Attendees" },
   { id: "fees", label: "Fees" },
@@ -198,6 +200,15 @@ export default function EventWorkspacePage() {
       <Page wide>
 
         {tab === "overview" && <EventOverview eventId={event.event_id} />}
+
+        {tab === "payments" && (
+          <PaymentsList
+            eventId={event.event_id}
+            eventName={event.event_name}
+            onSelect={setEditing}
+            reloadKey={peopleKey}
+          />
+        )}
 
         {tab === "new" && (
           <NewAlumniList
